@@ -11,39 +11,82 @@ Las cuentas de VPN bloqueadas y las contraseñas olvidadas consumían tiempo del
 ## Cómo funciona
 
 ```mermaid
-flowchart TD
-    A[Gmail Trigger<br/>cada minuto] --> B[AI Agent · Groq<br/>gpt-oss-120b]
-    B --> C[Code in JavaScript<br/>validaciones]
+%%{init: {'flowchart': {'nodeSpacing': 25, 'rankSpacing': 35}}}%%
+flowchart LR
+    A[Gmail Trigger] --> B[IA Groq<br/>gpt-oss-120b]
+    B --> C[Validación<br/>JavaScript]
     C --> D{¿Pasa?}
-    D -- No --> E[Correo de rechazo]
+    D -- No --> E[Correo de<br/>rechazo]
     D -- Sí --> F[SSH → PowerShell<br/>Active Directory]
-    F --> G{¿ResetClave?}
-    G -- Sí --> H[Password Pusher<br/>enlace de un solo uso]
-    H --> I[Correo con enlace seguro]
-    G -- No --> J[Correo de desbloqueo]
+    F --> G{¿Reset?}
+    G -- Sí --> H[Password Pusher<br/>+ correo con enlace]
+    G -- No --> J[Correo de<br/>desbloqueo]
 ```
 
 ---
 
 ## Demo
 
-**Restablecimiento de contraseña**
+<details open>
+<summary><b>Restablecimiento de contraseña</b></summary>
 
-| Correo entrante | Ejecución en n8n | Correo con enlace | Enlace en Password Pusher | Clave temporal |
-| :---: | :---: | :---: | :---: | :---: |
-| ![](screenshots/02-reset-password-01-incoming-email.png) | ![](screenshots/03-reset-password-02-n8n-workflow-success.png) | ![](screenshots/04-reset-password-03-email-sent.png) | ![](screenshots/05-reset-password-04-pwpush-link.png) | ![](screenshots/06-reset-password-05-pwpush-secret.png) |
+<br>
 
-**Desbloqueo de cuenta**
+**1. Correo entrante**
 
-| Correo entrante | Ejecución en n8n | Confirmación |
-| :---: | :---: | :---: |
-| ![](screenshots/07-unlock-account-01-incoming-email.png) | ![](screenshots/08-unlock-account-02-n8n-workflow-success.png) | ![](screenshots/09-unlock-account-03-email-sent.png) |
+![Correo entrante](screenshots/02-reset-password-01-incoming-email.png)
 
-**Rechazo por validación de seguridad**
+**2. Ejecución en n8n**
 
-| Usuario que no coincide | Flujo detenido | Notificación |
-| :---: | :---: | :---: |
-| ![](screenshots/10-security-validation-01-incoming-email.png) | ![](screenshots/11-security-validation-02-n8n-workflow-rejected.png) | ![](screenshots/12-security-validation-03-email-rejected.png) |
+![Ejecución en n8n](screenshots/03-reset-password-02-n8n-workflow-success.png)
+
+**3. Correo con el enlace seguro**
+
+![Correo con enlace](screenshots/04-reset-password-03-email-sent.png)
+
+**4. Enlace y clave temporal en Password Pusher**
+
+<img src="screenshots/05-reset-password-04-pwpush-link.png" width="49%" alt="Enlace de Password Pusher"> <img src="screenshots/06-reset-password-05-pwpush-secret.png" width="49%" alt="Clave temporal">
+
+</details>
+
+<details>
+<summary><b>Desbloqueo de cuenta</b></summary>
+
+<br>
+
+**1. Correo entrante**
+
+![Correo entrante](screenshots/07-unlock-account-01-incoming-email.png)
+
+**2. Ejecución en n8n**
+
+![Ejecución en n8n](screenshots/08-unlock-account-02-n8n-workflow-success.png)
+
+**3. Confirmación recibida**
+
+![Confirmación](screenshots/09-unlock-account-03-email-sent.png)
+
+</details>
+
+<details>
+<summary><b>Rechazo por validación de seguridad</b></summary>
+
+<br>
+
+**1. Correo con un usuario que no coincide con el remitente**
+
+![Correo entrante](screenshots/10-security-validation-01-incoming-email.png)
+
+**2. Flujo detenido en la rama de rechazo**
+
+![Flujo detenido](screenshots/11-security-validation-02-n8n-workflow-rejected.png)
+
+**3. Notificación automática al usuario**
+
+![Notificación de rechazo](screenshots/12-security-validation-03-email-rejected.png)
+
+</details>
 
 ---
 
