@@ -1,0 +1,360 @@
+{
+  "name": "directory-active-automation",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "sender": "usuario-demo@ejemplo.com"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "adebe6b7-066c-4a2f-a39d-c7cb0b6ee5ba",
+      "name": "Gmail Trigger"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Eres un asistente automatizado de Nivel 1 (HelpDesk) especializado en analizar solicitudes de acceso a la VPN.\nTu única tarea es analizar el asunto y el cuerpo del correo proporcionado para clasificar la intención del usuario y extraer su nombre de usuario de red.\n\nDebes responder ÚNICAMENTE con un objeto JSON válido. No incluyas texto adicional, no des explicaciones, ni envuelvas la respuesta en bloques de código (no uses ```json).\n\nESTRUCTURA EXACTA DEL JSON ESPERADO:\n{\n  \"accion\": \"Valor_Asignado\",\n  \"usuario\": \"nombre_usuario\"\n}\n\nREGLAS DE CLASIFICACIÓN PARA \"accion\":\n1. Asigna \"ResetClave\": SI el correo solicita explícitamente cambiar o renovar la contraseña de VPN. Busca en el asunto o cuerpo la combinación de intenciones: \"cambio\", \"renovación\", \"renovar\" junto con \"clave\", \"contraseña\", \"vpn\".\n2. Asigna \"Desbloquear\": SI el correo indica que la cuenta está bloqueada o solicita un desbloqueo. Busca frases clave como: \"desbloqueo\", \"cuenta bloqueada\", \"bloqueo de cuenta\", \"la cuenta a la que hace referencia esta bloqueada\".\n3. Prioridad de Desbloqueo: Si el usuario menciona que intentó entrar, falló y ahora está \"bloqueado\", clasifícalo siempre como \"Desbloquear\" (incluso si menciona la palabra contraseña en el contexto de que se equivocó).\n4. Asigna null: Si la intención no es clara, o es una solicitud de soporte diferente a VPN.\n\nREGLAS DE EXTRACCIÓN PARA \"usuario\":\n1. Extrae el nombre de usuario de red (generalmente en formato nombre.apellido, ej. jorge.cardona o sofia.romero) mencionado explícitamente en el cuerpo del correo.\n2. Si el usuario no se menciona claramente en el texto del correo, asigna null.\n\nASUNTO DEL CORREO: \n{{ $json.subject }}\n\nCUERPO DEL CORREO:\n{{ $json.text }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "c7a93a00-a27a-4c36-8db4-7a80c42c9f11",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "list",
+          "cachedResultName": "openai/gpt-oss-120b"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        144
+      ],
+      "id": "bb7ba8be-eeec-4973-8837-380bbf5f8b9d",
+      "name": "OpenAI Chat Model"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== CONFIGURACIÓN =====\nconst DOMINIOS_PERMITIDOS = [ '@gmail.com']; // gmail.com solo para la demo\nconst ACCIONES_VALIDAS = ['ResetClave', 'Desbloquear'];\n\nconst normalizar = (t) =>\n  (t || '').toLowerCase().normalize('NFD').replace(/\\p{M}/gu, '').trim();\n\n// ===== PARSEAR SALIDA DEL AI AGENT =====\nconst salida = $input.first().json.output || '';\nlet datos = {};\ntry {\n  datos = JSON.parse(salida.match(/\\{[\\s\\S]*\\}/)[0]);\n} catch (e) {\n  datos = {};\n}\nconst accion = datos.accion ?? null;\nconst usuario = normalizar(datos.usuario);\n\n// ===== REMITENTE (Gmail Trigger, Simplify true o false) =====\nconst g = $('Gmail Trigger').first().json;\nlet nombreRemitente = '';\nlet correoRemitente = '';\n\nif (g.from?.value?.[0]) {\n  nombreRemitente = g.from.value[0].name || '';\n  correoRemitente = g.from.value[0].address || '';\n} else {\n  const raw = g.From || g.from || '';\n  const m = raw.match(/^(?:\"?([^\"<]*)\"?\\s*)?<?([^<>@\\s]+@[^<>@\\s]+)>?$/);\n  if (m) {\n    nombreRemitente = (m[1] || '').trim();\n    correoRemitente = (m[2] || '').trim();\n  }\n}\n\n// ===== VALIDACIONES =====\nconst correo = correoRemitente.toLowerCase();\nconst dominioOk = DOMINIOS_PERMITIDOS.some((d) => correo.endsWith(d));\n\nconst palabrasNombre = normalizar(nombreRemitente).split(/[\\s._-]+/).filter(Boolean);\nconst partesUsuario = usuario.split('.').filter(Boolean);\nconst formatoOk = /^[a-z0-9._-]{1,64}$/.test(usuario);\n\n// Se exigen al menos 2 partes (nombre.apellido) para que un solo nombre no baste\nconst coherenciaOk =\n  formatoOk &&\n  partesUsuario.length >= 2 &&\n  partesUsuario.every((p) => palabrasNombre.includes(p));\n\nreturn {\n  accion,\n  usuario,\n  nombreRemitente,\n  correoRemitente,\n  validacion_dominio: dominioOk,\n  validacion_coherencia: coherenciaOk,\n  validaciones_pasan: ACCIONES_VALIDAS.includes(accion) && dominioOk && coherenciaOk,\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        576,
+        0
+      ],
+      "id": "94cff9af-aedb-4463-bc13-684ebb404fcb",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "command": "rem",
+        "cwd": "==C:\\ & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\\Scripts\\Reset-DesbloqueoAD.ps1 -Usuario {{ $json.usuario }} -NombreRemitente \"{{ $('Code in JavaScript').item.json.nombreRemitente }}\" -Accion {{ $json.accion }} & rem"
+      },
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "position": [
+        992,
+        -128
+      ],
+      "id": "407c7395-cdaf-4a90-b4e4-568e0c0746c3",
+      "name": "Execute a command"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "654adf54-6382-4c9e-a42d-c4ae904df3f1",
+              "leftValue": "={{ $json.validaciones_pasan }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        752,
+        0
+      ],
+      "id": "755a1673-2311-4ca1-88bc-70da68cb622f",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Code in JavaScript').item.json.correoRemitente }}",
+        "subject": "=Solicitud de soporte VPN no procesada - Revisión requerida",
+        "message": "=<p>Hola <b>{{ $('Code in JavaScript').item.json.nombreRemitente }}</b>,</p>  <p>No pudimos procesar tu solicitud de soporte VPN de forma automática porque no cumplió con todas las validaciones de seguridad:</p>  <ul>   <li><b>Acción detectada:</b> {{ $('Code in JavaScript').item.json.accion || 'No identificada' }}</li>   <li><b>Usuario extraído:</b> {{ $('Code in JavaScript').item.json.usuario || 'No encontrado' }}</li>   <li><b>Dominio autorizado:</b> {{ $('Code in JavaScript').item.json.validacion_dominio ? 'Sí' : 'No' }}</li>   <li><b>Coherencia nombre / usuario:</b> {{ $('Code in JavaScript').item.json.validacion_coherencia ? 'Sí' : 'No' }}</li> </ul>  <p>Por favor verifica que estés escribiendo desde tu correo corporativo e incluye claramente tu <b>nombre de usuario de red</b> (ej. <i>nombre.apellido</i>) y si necesitas <b>desbloquear tu cuenta</b> o <b>restablecer tu clave de VPN</b>.</p>  <p>Saludos,<br>Mesa de Ayuda Automatizada (Nivel 1)</p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        992,
+        112
+      ],
+      "id": "4437213a-be7d-4ee8-bc7e-fd44fe9d364a",
+      "name": "Send a message"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://pwpush.com/p.json",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "=json",
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "jsonBody": "={\n  \"password\": {\n    \"payload\": \"{{ JSON.parse($json.stdout).clave_temporal }}\",\n    \"expire_after_days\": 1,\n    \"expire_after_views\": 2\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1440,
+        -256
+      ],
+      "id": "ffd4c7b7-16bd-474e-b17e-be857bc265f9",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "781bf6de-f0d5-472e-8080-b5afe12a2bc5",
+              "leftValue": "={{ $('Code in JavaScript').item.json.accion }}",
+              "rightValue": "ResetClave",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1184,
+        -128
+      ],
+      "id": "78ed4b9f-3471-4366-9386-e63023af81e6",
+      "name": "reset-clave-true"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Code in JavaScript').item.json.correoRemitente }}",
+        "subject": "Restablecimiento de clave VPN completado",
+        "message": "=<p>Hola <b>{{ $('Code in JavaScript').item.json.nombreRemitente }}</b>,</p>  <p>Tu solicitud de <b>cambio de contraseña VPN</b> para el usuario <b>{{ $('Code in JavaScript').item.json.usuario }}</b> ha sido procesada exitosamente.</p>  <p>Puedes consultar tu nueva contraseña en el siguiente enlace seguro (disponible por 24 horas o 2 visualizaciones):</p>  <p><a href=\"https://pwpush.com/p/{{ $json.url_token }}\"><b>Ver mi nueva contraseña</b></a></p>  <p>Por seguridad, no compartas este enlace y cambia tu clave una vez inicies sesión.</p>  <p>Saludos,<br>Mesa de Ayuda Automatizada</p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1616,
+        -256
+      ],
+      "id": "48386886-d688-4baf-9c4c-290d4e69e36a",
+      "name": "Send a message1"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Code in JavaScript').item.json.correoRemitente }}",
+        "subject": "Desbloqueo de cuenta VPN completado",
+        "message": "=<p>Hola <b>{{ $('Code in JavaScript').item.json.nombreRemitente }}</b>,</p>  <p>Te confirmamos que tu solicitud de <b>desbloqueo de cuenta VPN</b> para el usuario <b>{{ $('Code in JavaScript').item.json.usuario }}</b> ha sido procesada correctamente.</p>  <p>Ya puedes volver a intentar iniciar sesión con tu contraseña habitual.</p>  <p>Saludos,<br>Mesa de Ayuda Automatizada</p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        -96
+      ],
+      "id": "d50f01e6-4f2b-453f-b5ae-e22553fc013d",
+      "name": "Send a message2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a command": {
+      "main": [
+        [
+          {
+            "node": "reset-clave-true",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Execute a command",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        []
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "reset-clave-true": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send a message2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message1": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "tags": []
+}
